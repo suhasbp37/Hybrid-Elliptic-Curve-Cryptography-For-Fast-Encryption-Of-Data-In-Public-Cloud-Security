@@ -1,0 +1,3 @@
+Algorithm,KeyGen (ms),Encap/Exchange (ms),Decap/Derive (ms),Total Key Establishment (ms)
+RSA-3072 (Classical),208.028,0.277,3.841,212.146
+X25519 + ML-KEM-768 (Post-Quantum Hybrid),1.776,0.229,0.192,2.196
