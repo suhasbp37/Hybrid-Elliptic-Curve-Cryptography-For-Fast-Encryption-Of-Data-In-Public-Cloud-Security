@@ -204,7 +204,8 @@ async def upload(
     authorization: str | None = Header(None),
     sender_passphrase: str | None = Form(None),
 ):
-    sender_email = _caller(authorization)
+    sender_email = _caller(authorization).strip().lower()
+    receiver_email = receiver_email.strip().lower()
     file_bytes = await file.read()
     file_id = f"file_{uuid.uuid4().hex[:8]}"
     original_filename = file.filename or "unknown"

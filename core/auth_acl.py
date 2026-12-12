@@ -133,13 +133,22 @@ EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
 
 
 def validate_email(email: str) -> str:
-    """Validate email format, raising 400 with a clear message if invalid."""
+    """Validate email format and normalize case, raising 400 if invalid."""
     if not email or not EMAIL_REGEX.match(email.strip()):
         raise HTTPException(
             400,
             "Invalid email format. Email must be in username@mail.com format (e.g. user@example.com)"
         )
-    return email.strip()
+    return email.strip().lower()
+
+
+def _fetch_user_row(client, email: str) -> dict | None:
+    """Fetch a single user row without treating missing rows as errors."""
+    res = client.table("app_users").select("*").eq("email", email).execute()
+    data = res.data if res else None
+    if isinstance(data, list):
+        return data[0] if data else None
+    return data or None
 
 
 def register_user(email: str, account_password: str, kms_passphrase: str | None = None) -> dict:
@@ -147,15 +156,26 @@ def register_user(email: str, account_password: str, kms_passphrase: str | None 
     1. Validate email format
     2. Create/claim local client-side vault via icat_kms.create_user_vault
     3. Hash password via PBKDF2HMAC-SHA256
-    4. Upsert user record into app_users table
+    4. Upsert user record into app_users table (fail loudly on DB error)
     5. Return signed JWT + user public info
     """
     email = validate_email(email)
     kms_passphrase = kms_passphrase or account_password
-    from core.cloud_storage import _get_client
     from core.icat_kms import create_user_vault
 
     client = _get_client()
+
+    # Check if an already-claimed account exists (allow auto-stub accounts to be claimed)
+    try:
+        existing = _fetch_user_row(client, email)
+    except Exception as e:
+        raise HTTPException(503, f"Database unavailable during registration: {e}") from e
+
+    if existing:
+        salt_str = str(existing.get("password_salt", ""))
+        is_auto_stub = "auto-stub" in salt_str or "auto-pass" in salt_str
+        if not is_auto_stub:
+            raise HTTPException(409, "Account already registered. Please use Sign In.")
 
     # Step B: Create / claim local two-tier vault and sign public keys
     pub_bundle = create_user_vault(email, kms_passphrase)
@@ -176,7 +196,7 @@ def register_user(email: str, account_password: str, kms_passphrase: str | None 
     try:
         client.table("app_users").upsert(user_row).execute()
     except Exception as e:
-        print(f"[AUTH ERROR] Failed to upsert app_users: {e}")
+        raise HTTPException(500, f"Failed to persist user account in database: {e}") from e
 
     # Also mirror into user_public_keys for legacy compatibility
     try:
@@ -188,7 +208,7 @@ def register_user(email: str, account_password: str, kms_passphrase: str | None 
             "key_signature": pub_bundle["key_signature"],
         }).execute()
     except Exception as e:
-        print(f"[AUTH ERROR] Failed to upsert user_public_keys: {e}")
+        print(f"[AUTH WARN] Failed to mirror user_public_keys: {e}")
 
     # Step D: Issue JWT token
     token = issue_token(email)
@@ -203,23 +223,21 @@ def register_user(email: str, account_password: str, kms_passphrase: str | None 
 def login_user(email: str, account_password: str, kms_passphrase: str | None = None) -> dict:
     """
     1. Validate email format
-    2. Fetch user from Supabase app_users
+    2. Fetch user from app_users
     3. Verify account_password against PBKDF2 hash (or claim stub account seamlessly)
     4. Verify kms_passphrase unlocks local vault
     5. Return signed JWT Bearer token + registered receiver emails
     """
     email = validate_email(email)
     effective_kms_pass = kms_passphrase or account_password
-    from core.cloud_storage import _get_client
     from core.icat_kms import unlock_vault, create_user_vault, KMSAuthenticationError
 
     client = _get_client()
 
     try:
-        res = client.table("app_users").select("*").eq("email", email).single().execute()
-        user = res.data if res else None
-    except Exception:
-        user = None
+        user = _fetch_user_row(client, email)
+    except Exception as e:
+        raise HTTPException(503, f"Database unavailable during login: {e}") from e
 
     if not user:
         raise HTTPException(401, "Invalid email or password")

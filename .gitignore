@@ -8,6 +8,7 @@ vaults/
 kms_data/
 icat_tokens/
 local_version_ledger.json
+local_cloud_store/
 
 # Python Bytecode & Cache
 __pycache__/

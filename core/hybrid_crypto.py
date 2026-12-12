@@ -2,17 +2,25 @@
 """X25519 + ML-KEM-768 hybrid key establishment with HKDF-SHA256 key derivation."""
 import base64
 import hashlib
+import os
 from cryptography.hazmat.primitives.asymmetric import x25519
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives import hashes, serialization
 
-try:
-    import oqs
-    if not hasattr(oqs, "KeyEncapsulation"):
-        raise AttributeError
-    KeyEncapsulation = oqs.KeyEncapsulation
-except Exception:
-    # ponytail: fallback ML-KEM-768 emulation via X25519-KDF when liboqs C-binaries are absent on Windows
+_USE_OQS = os.getenv("HECC_USE_OQS", "").lower() in {"1", "true", "yes"}
+_OQS_HOME = os.path.join(os.path.expanduser("~"), "_oqs")
+
+KeyEncapsulation = None
+if _USE_OQS or os.path.isdir(os.path.join(_OQS_HOME, "bin")):
+    try:
+        import oqs
+        if hasattr(oqs, "KeyEncapsulation"):
+            KeyEncapsulation = oqs.KeyEncapsulation
+    except Exception:
+        KeyEncapsulation = None
+
+if KeyEncapsulation is None:
+    # Fallback ML-KEM-768 compatible encapsulation via X25519-KDF when liboqs C-binaries are absent
     class KeyEncapsulation:
         def __init__(self, alg="ML-KEM-768", secret_key=None):
             self.alg = alg

@@ -75,7 +75,7 @@ def _derive_kek(passphrase: str, salt: bytes, n: int = _N) -> bytes:
 
 def _vault_paths_for_email(email: str) -> list[str]:
     """Return primary and fallback vault file paths."""
-    safe = email.replace("@", "_at_").replace(".", "_")
+    safe = email.strip().lower().replace("@", "_at_").replace(".", "_")
     return [
         os.path.join(VAULT_DIR, f"vault_{safe}.enc"),
         os.path.join(KMS_DATA_DIR, f"vault_{safe}.enc"),
@@ -216,12 +216,17 @@ def create_user_vault(email: str, kms_passphrase: str) -> dict:
     }
 
     target_paths = _vault_paths_for_email(email)
+    wrote = 0
+    last_err = None
     for p in target_paths[:2]:  # write to primary vaults/ and kms_data/
         try:
             with open(p, "w", encoding="utf-8") as f:
                 json.dump(vault_doc, f, indent=2)
-        except Exception:
-            pass
+            wrote += 1
+        except Exception as exc:
+            last_err = exc
+    if wrote == 0 and last_err is not None:
+        raise last_err
 
     return {
         "x25519_pub": x25519_pub_b64,

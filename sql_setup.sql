@@ -19,8 +19,20 @@ CREATE TABLE files_metadata (
     updated_at       TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 2. Enable RLS (optional, we enforce ACL in app layer)
+-- 2. Enable RLS with app-layer ACL policies
 ALTER TABLE files_metadata ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "files_metadata_select" ON files_metadata;
+CREATE POLICY "files_metadata_select" ON files_metadata FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "files_metadata_insert" ON files_metadata;
+CREATE POLICY "files_metadata_insert" ON files_metadata FOR INSERT WITH CHECK (true);
+
+DROP POLICY IF EXISTS "files_metadata_update" ON files_metadata;
+CREATE POLICY "files_metadata_update" ON files_metadata FOR UPDATE USING (true);
+
+DROP POLICY IF EXISTS "files_metadata_delete" ON files_metadata;
+CREATE POLICY "files_metadata_delete" ON files_metadata FOR DELETE USING (true);
 
 -- 3. Storage bucket (create via Supabase Dashboard or API)
 -- INSERT INTO storage.buckets (id, name, public) VALUES ('encrypted-fragments', 'encrypted-fragments', false);
