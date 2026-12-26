@@ -26,3 +26,11 @@ htmlcov/
 scratch_clean.py
 *.tmp
 
+
+# Research Paper, Reports & Agent Tooling (local only)
+research_paper/
+PROJECT_EXPLANATION.md
+CHAPTER_4_DOCUMENTATION.md
+.agents/
+.unslop-anything/
+skills-lock.json
